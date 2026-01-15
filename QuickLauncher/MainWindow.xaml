@@ -1,0 +1,51 @@
+﻿<Window x:Class="QuickLauncher.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Quick Launcher" Height="420" Width="400"
+        WindowStyle="None" AllowsTransparency="True" Background="#CC222222"
+        Topmost="True" ShowInTaskbar="False"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown">
+
+    <Window.ContextMenu>
+        <ContextMenu>
+            <MenuItem x:Name="menuAlwaysOnTop" Header="常に最前面に表示" IsCheckable="True" Click="OnToggleAlwaysOnTop"/>
+            <MenuItem x:Name="menuShowOnStartup" Header="アプリ起動時にウィンドウを表示" IsCheckable="True" Click="OnToggleShowOnStartup"/>
+            <Separator/>
+            <MenuItem Header="設定ファイルをエクスプローラーで開く" Click="OnOpenConfigFolder"/>
+            <MenuItem Header="透明度の調整">
+                <MenuItem Header="100% (不透明)" Tag="1.0" Click="OnSetOpacity"/>
+                <MenuItem Header="80%" Tag="0.8" Click="OnSetOpacity"/>
+                <MenuItem Header="60%" Tag="0.6" Click="OnSetOpacity"/>
+                <MenuItem Header="40%" Tag="0.4" Click="OnSetOpacity"/>
+            </MenuItem>
+            <MenuItem Header="ウィンドウ位置のリセット" Click="OnResetPosition"/>
+            <Separator/>
+            <MenuItem Header="アプリを終了" Click="OnExitMenuClick"/>
+        </ContextMenu>
+    </Window.ContextMenu>
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#444444"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="2000"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="5" Padding="5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#555555"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="15">
+        <UniformGrid x:Name="ButtonGrid" Columns="2"/>
+    </Grid>
+</Window>
