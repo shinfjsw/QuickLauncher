@@ -26,4 +26,10 @@
     <Content Include="icons8-起動ボックス-96.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="はじめに読んでください.txt">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

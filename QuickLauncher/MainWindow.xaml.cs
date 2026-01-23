@@ -3,19 +3,30 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Forms = System.Windows.Forms;
 
 namespace QuickLauncher
 {
+    /// <summary>
+    /// QuickLauncher
+    /// Version: v1.1.1
+    /// 
+    /// [バージョン管理ルール]
+    /// v1.x.y
+    /// x: 機能追加（ボタン追加、新しいドラッグ＆ドロップ対応など）
+    /// y: 細かい修正（バグ修正、URL判定の厳格化など）
+    /// 
+    /// [更新履歴]（３つくらいまでは残しておく）
+    /// v1.1.1: 2026/01/19 - ChatGPTのレビューに基づき、URL判定の厳格化とコードの安全性向上
+    /// v1.1.0: 2026/01/18 - ブラウザからのURLドラッグ＆ドロップ、短縮URL補完機能を追加
+    /// v1.0.1: 2026/01/17 - ウィンドウ中央リセット、透明度チェック機能のバグ修正
+    /// 
+
     public partial class MainWindow : System.Windows.Window
     {
         private LauncherConfig _cfg;
         private HotKeyManager? _hotkey;
-        private Forms.NotifyIcon? _tray;
+        private System.Windows.Forms.NotifyIcon? _tray;
         private int _dragSourceIndex = -1;
         private System.Windows.Point _startPoint;
 
@@ -25,13 +36,11 @@ namespace QuickLauncher
         public MainWindow()
         {
             InitializeComponent();
+            this.Title = "QuickLauncher v1.1.1"; // ここにバージョンを書いておく
             _cfg = ConfigService.Load();
 
-            // 初期設定の反映
-            this.Topmost = true;
+            this.Topmost = _cfg.AlwaysOnTop;
             this.Opacity = _cfg.Opacity;
-            menuAlwaysOnTop.IsChecked = true;
-            menuShowOnStartup.IsChecked = _cfg.ShowOnLaunch;
 
             SourceInitialized += (s, e) => {
                 try { _hotkey = new HotKeyManager(this, 0x0002, 0x20, ToggleVisibility); } catch { }
@@ -39,9 +48,22 @@ namespace QuickLauncher
 
             Loaded += (s, e) => {
                 if (_cfg.PosX != -1) { Left = _cfg.PosX; Top = _cfg.PosY; }
+
+                menuAlwaysOnTop.IsChecked = _cfg.AlwaysOnTop;
+                menuDontHide.IsChecked = _cfg.DontHideAfterLaunch;
+                menuShowOnStartup.IsChecked = _cfg.ShowOnLaunch;
+
                 SetupButtons();
                 RefreshButtons();
                 SetupTray();
+
+                // 透明度のメニューに現在の設定を反映
+                foreach (System.Windows.Controls.MenuItem mi in menuOpacity.Items)
+                {
+                    if (double.TryParse(mi.Tag?.ToString(), out double v))
+                        mi.IsChecked = (Math.Abs(v - _cfg.Opacity) < 0.01);
+                }
+
                 if (!_cfg.ShowOnLaunch) Hide();
             };
 
@@ -52,67 +74,117 @@ namespace QuickLauncher
             };
         }
 
-        private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void Window_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+            if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed) DragMove();
         }
 
-        // --- 背景メニュー（アプリ設定） ---
-
-        private void OnToggleAlwaysOnTop(object sender, RoutedEventArgs e) => this.Topmost = menuAlwaysOnTop.IsChecked;
-        private void OnToggleShowOnStartup(object sender, RoutedEventArgs e) { _cfg.ShowOnLaunch = menuShowOnStartup.IsChecked; ConfigService.Save(_cfg); }
-
+        private void OnToggleAlwaysOnTop(object sender, RoutedEventArgs e)
+        {
+            _cfg.AlwaysOnTop = menuAlwaysOnTop.IsChecked;
+            this.Topmost = _cfg.AlwaysOnTop;
+            ConfigService.Save(_cfg);
+        }
+        private void OnToggleDontHide(object sender, RoutedEventArgs e)
+        {
+            _cfg.DontHideAfterLaunch = menuDontHide.IsChecked;
+            ConfigService.Save(_cfg);
+        }
+        private void OnToggleShowOnStartup(object sender, RoutedEventArgs e)
+        {
+            _cfg.ShowOnLaunch = menuShowOnStartup.IsChecked;
+            ConfigService.Save(_cfg);
+        }
         private void OnOpenConfigFolder(object sender, RoutedEventArgs e)
         {
-            // 設定ファイルを選択した状態でエクスプローラーを開く
             string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
             Process.Start("explorer.exe", $"/select,\"{path}\"");
         }
-
         private void OnSetOpacity(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem item && double.TryParse(item.Tag?.ToString(), out double val))
+            if (sender is System.Windows.Controls.MenuItem item && double.TryParse(item.Tag?.ToString(), out double val))
             {
                 this.Opacity = val;
                 _cfg.Opacity = val;
                 ConfigService.Save(_cfg);
+
+                // 他のチェックを外して、クリックしたものだけにチェックを入れる
+                foreach (System.Windows.Controls.MenuItem mi in menuOpacity.Items)
+                {
+                    mi.IsChecked = (mi == item);
+                }
             }
         }
-
         private void OnResetPosition(object sender, RoutedEventArgs e)
         {
-            this.Left = 100; this.Top = 100;
-            _cfg.PosX = 100; _cfg.PosY = 100;
+            // 1. 画面の作業領域（タスクバーなどを除いた広さ）を取得
+            double screenWidth = SystemParameters.WorkArea.Width;
+            double screenHeight = SystemParameters.WorkArea.Height;
+
+            // 2. 中央位置を計算 ( (画面幅 - アプリ幅) / 2 )
+            this.Left = (screenWidth - this.ActualWidth) / 2;
+            this.Top = (screenHeight - this.ActualHeight) / 2;
+
+            // 3. 設定ファイルにも保存
+            _cfg.PosX = this.Left;
+            _cfg.PosY = this.Top;
+            ConfigService.Save(_cfg);
         }
+        private void OnLinkToStartup(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                // 自分の実行ファイルのパスを取得
+                string exePath = Environment.ProcessPath!;
+                // スタートアップフォルダのパス
+                string startupPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "QuickLauncher.lnk");
 
-        private void OnExitMenuClick(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+                // PowerShellコマンド（WScript.Shellを使ってショートカット作成）
+                string psCommand = $"$s=(New-Object -COM WScript.Shell).CreateShortcut('{startupPath}');$s.TargetPath='{exePath}';$s.Save()";
 
-        // --- ボタン関連の処理 ---
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{psCommand}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+
+                System.Windows.MessageBox.Show("スタートアップフォルダにショートカットを作成しました。");
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show($"ショートカット作成に失敗しました: {ex.Message}");
+            }
+        }
+        private void OnExitMenuClick(object sender, RoutedEventArgs e) => System.Windows.Application.Current.Shutdown();
 
         private void SetupButtons()
         {
             ButtonGrid.Children.Clear();
             for (int i = 0; i < 10; i++)
             {
-                var btn = new Button { Tag = i, Margin = new Thickness(8), AllowDrop = true };
+                var btn = new System.Windows.Controls.Button { Tag = i, Margin = new Thickness(8), AllowDrop = true };
                 btn.Click += OnLaunch;
                 btn.PreviewMouseDown += (s, e) => { _startPoint = e.GetPosition(null); };
                 btn.PreviewMouseMove += OnBtnMouseMove;
-                btn.DragEnter += (s, e) => { ((Button)s).Background = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)); };
-                btn.DragLeave += (s, e) => { ((Button)s).ClearValue(Button.BackgroundProperty); };
-                btn.Drop += (s, e) => { ((Button)s).ClearValue(Button.BackgroundProperty); OnDrop(s, e); };
+                btn.DragEnter += (s, e) => { ((System.Windows.Controls.Button)s).Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x66, 0x66, 0x66)); };
+                btn.DragLeave += (s, e) => { ((System.Windows.Controls.Button)s).ClearValue(System.Windows.Controls.Button.BackgroundProperty); };
+                // 住所を明示してエラー回避
+                btn.DragOver += (s, e) => { e.Effects = System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move; e.Handled = true; };
+                btn.Drop += (s, e) => { ((System.Windows.Controls.Button)s).ClearValue(System.Windows.Controls.Button.BackgroundProperty); OnDrop(s, e); };
                 ButtonGrid.Children.Add(btn);
             }
         }
 
         private void RefreshButtons()
         {
-            foreach (Button btn in ButtonGrid.Children)
+            foreach (System.Windows.Controls.Button btn in ButtonGrid.Children)
             {
                 int idx = (int)btn.Tag;
                 string path = _cfg.Paths[idx];
                 string customName = _cfg.Names[idx];
-                btn.ClearValue(Button.BackgroundProperty);
+                btn.ClearValue(System.Windows.Controls.Button.BackgroundProperty);
 
                 if (string.IsNullOrEmpty(path))
                 {
@@ -121,53 +193,28 @@ namespace QuickLauncher
                 }
 
                 btn.ToolTip = path;
-
-                // --- 右クリックメニューの構築 ---
-                var menu = new ContextMenu();
-
-                var miOpenFolder = new MenuItem { Header = "ファイルの場所を開く" };
-                miOpenFolder.Click += (s, e) => {
-                    try { Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { }
-                };
-
-                var miCopyPath = new MenuItem { Header = "パスをコピー" };
-                miCopyPath.Click += (s, e) => { Clipboard.SetText(path); };
-
-                var miRename = new MenuItem { Header = "ボタンの名前を変更" };
+                var menu = new System.Windows.Controls.ContextMenu();
+                var miOpenFolder = new System.Windows.Controls.MenuItem { Header = "ファイルの場所を開く" };
+                miOpenFolder.Click += (s, e) => { try { Process.Start("explorer.exe", $"/select,\"{path}\""); } catch { } };
+                var miCopyPath = new System.Windows.Controls.MenuItem { Header = "パスをコピー" };
+                miCopyPath.Click += (s, e) => { System.Windows.Clipboard.SetText(path); }; // Clipboardに住所を追加
+                var miRename = new System.Windows.Controls.MenuItem { Header = "ボタンの名前を変更" };
                 miRename.Click += (s, e) => {
-                    string newName = Microsoft.VisualBasic.Interaction.InputBox("表示名を入力してください", "名前の変更", customName ?? Path.GetFileName(path));
-                    _cfg.Names[idx] = newName;
-                    RefreshButtons();
-                    ConfigService.Save(_cfg);
+                    string newName = Microsoft.VisualBasic.Interaction.InputBox("表示名を入力", "名前変更", customName ?? Path.GetFileName(path));
+                    _cfg.Names[idx] = newName; RefreshButtons(); ConfigService.Save(_cfg);
                 };
+                var miRemove = new System.Windows.Controls.MenuItem { Header = "この登録を解除" };
+                miRemove.Click += (s, e) => { _cfg.Paths[idx] = ""; _cfg.Names[idx] = ""; RefreshButtons(); ConfigService.Save(_cfg); };
 
-                var miRemove = new MenuItem { Header = "この登録を解除" };
-                miRemove.Click += (s, e) => { _cfg.Paths[idx] = ""; _cfg.Names[idx] = ""; RefreshButtons(); };
-
-                menu.Items.Add(miOpenFolder);
-                menu.Items.Add(miCopyPath);
-                menu.Items.Add(miRename);
-                menu.Items.Add(new Separator());
-                menu.Items.Add(miRemove);
+                menu.Items.Add(miOpenFolder); menu.Items.Add(miCopyPath); menu.Items.Add(miRename);
+                menu.Items.Add(new System.Windows.Controls.Separator()); menu.Items.Add(miRemove);
                 btn.ContextMenu = menu;
 
-                // --- 表示内容の構築 ---
-                var stack = new StackPanel { Orientation = Orientation.Horizontal };
-                var img = new Image { Width = 24, Height = 24, Margin = new Thickness(5) };
-                var txt = new TextBlock
-                {
-                    Text = !string.IsNullOrEmpty(customName) ? customName : Path.GetFileName(path),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap,
-                    MaxHeight = 32,
-                    Width = 120
-                };
+                var stack = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+                var img = new System.Windows.Controls.Image { Width = 24, Height = 24, Margin = new Thickness(5) };
+                var txt = new System.Windows.Controls.TextBlock { Text = !string.IsNullOrEmpty(customName) ? customName : Path.GetFileName(path), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxHeight = 32, Width = 120 };
 
-                if (path.StartsWith("http"))
-                {
-                    if (string.IsNullOrEmpty(customName)) txt.Text = "Web: " + path.Split('/')[2];
-                }
-                else
+                if (!path.StartsWith("http"))
                 {
                     try
                     {
@@ -189,79 +236,152 @@ namespace QuickLauncher
 
         private void OnLaunch(object sender, RoutedEventArgs e)
         {
-            var btn = (Button)sender;
+            var btn = (System.Windows.Controls.Button)sender;
             string path = _cfg.Paths[(int)btn.Tag];
-            if (!string.IsNullOrEmpty(path)) LaunchPath(path, false);
+            if (!string.IsNullOrEmpty(path)) LaunchPath(path);
         }
 
-        private void LaunchPath(string path, bool asAdmin)
+        private void LaunchPath(string path)
         {
             try
             {
                 var psi = new ProcessStartInfo { UseShellExecute = true };
-
-                // ★.ps1ならPowerShellで実行
                 if (path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
                 {
                     psi.FileName = "powershell.exe";
                     psi.Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{path}\"";
                 }
-                else
-                {
-                    psi.FileName = path;
-                }
-
-                if (asAdmin) psi.Verb = "runas";
+                else { psi.FileName = path; }
                 Process.Start(psi);
-                Hide();
+                if (!_cfg.DontHideAfterLaunch) Hide();
             }
             catch (Exception ex) { System.Windows.MessageBox.Show($"失敗: {ex.Message}"); }
         }
 
-        private void OnDrop(object sender, DragEventArgs e)
+        private void OnDrop(object sender, System.Windows.DragEventArgs e)
         {
-            var btn = (Button)sender;
+            if (sender is not System.Windows.Controls.Button btn) return;
             int targetIdx = (int)btn.Tag;
-            if (_dragSourceIndex != -1 && _dragSourceIndex != targetIdx)
-            {
-                string p = _cfg.Paths[targetIdx]; string n = _cfg.Names[targetIdx];
-                _cfg.Paths[targetIdx] = _cfg.Paths[_dragSourceIndex]; _cfg.Names[targetIdx] = _cfg.Names[_dragSourceIndex];
-                _cfg.Paths[_dragSourceIndex] = p; _cfg.Names[_dragSourceIndex] = n;
-                _dragSourceIndex = -1;
-            }
-            else
-            {
-                if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                {
-                    var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                    if (files?.Length > 0) { _cfg.Paths[targetIdx] = files[0]; _cfg.Names[targetIdx] = ""; }
-                }
-                else if (e.Data.GetDataPresent(DataFormats.Text))
-                {
-                    string url = (string)e.Data.GetData(DataFormats.Text);
-                    if (url.StartsWith("http")) { _cfg.Paths[targetIdx] = url; _cfg.Names[targetIdx] = ""; }
-                }
-            }
-            RefreshButtons();
-        }
 
-        private void OnBtnMouseMove(object sender, MouseEventArgs e)
-        {
-            if (e.LeftButton == MouseButtonState.Pressed)
+            // --- パターンA: アプリ内のボタン入れ替え ---
+            if (_dragSourceIndex != -1)
             {
-                var btn = (Button)sender;
-                System.Windows.Vector diff = _startPoint - e.GetPosition(null);
-                if (Math.Abs(diff.X) > 5 || Math.Abs(diff.Y) > 5)
+                if (_dragSourceIndex != targetIdx)
                 {
-                    _dragSourceIndex = (int)btn.Tag;
-                    DragDrop.DoDragDrop(btn, btn, DragDropEffects.Move);
+                    // 中身を入れ替える
+                    string p = _cfg.Paths[targetIdx]; string n = _cfg.Names[targetIdx];
+                    _cfg.Paths[targetIdx] = _cfg.Paths[_dragSourceIndex];
+                    _cfg.Names[targetIdx] = _cfg.Names[_dragSourceIndex];
+                    _cfg.Paths[_dragSourceIndex] = p;
+                    _cfg.Names[_dragSourceIndex] = n;
+
+                    RefreshButtons();
+                    ConfigService.Save(_cfg);
+                }
+                return; // 入れ替えをした（あるいは自分自身に落とした）ので、ここで終了
+            }
+
+            // --- パターンB: 外部（ファイル・URL）からの新規登録 ---
+            string newPath = "";
+            string newName = "";
+
+            // 1. ファイルドロップ判定
+            if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+            {
+                var files = (string[])e.Data.GetData(System.Windows.DataFormats.FileDrop);
+                if (files?.Length > 0)
+                {
+                    newPath = files[0];
+                    newName = "";
+                }
+            }
+
+            // 2. テキスト・URL判定（ファイルじゃなかった場合のみ）
+            if (string.IsNullOrEmpty(newPath))
+            {
+                string droppedText = "";
+                // URL形式を優先
+                if (e.Data.GetDataPresent("UniformResourceLocator"))
+                {
+                    try
+                    {
+                        var stream = e.Data.GetData("UniformResourceLocator") as System.IO.MemoryStream;
+                        if (stream != null)
+                        {
+                            using (var reader = new System.IO.StreamReader(stream))
+                            {
+                                droppedText = reader.ReadToEnd().Trim('\0');
+                            }
+                        }
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                }
+                // テキスト形式
+                if (string.IsNullOrWhiteSpace(droppedText) && e.Data.GetDataPresent(System.Windows.DataFormats.Text))
+                {
+                    droppedText = e.Data.GetData(System.Windows.DataFormats.Text) as string ?? "";
+                }
+
+                if (!string.IsNullOrWhiteSpace(droppedText))
+                {
+                    droppedText = droppedText.Trim();
+                    if (System.IO.File.Exists(droppedText) || System.IO.Directory.Exists(droppedText))
+                    {
+                        newPath = droppedText;
+                    }
+                    else
+                    {
+                        string tempUrl = droppedText;
+                        if (!droppedText.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                        {
+                            tempUrl = "https://" + droppedText;
+                        }
+                        // URLとして妥当なら採用
+                        if (Uri.TryCreate(tempUrl, UriKind.Absolute, out Uri? result) &&
+                            (result.Scheme == Uri.UriSchemeHttp || result.Scheme == Uri.UriSchemeHttps) &&
+                            droppedText.Contains("."))
+                        {
+                            newPath = tempUrl;
+                            newName = droppedText;
+                        }
+                    }
+                }
+            }
+
+            // 登録実行
+            if (!string.IsNullOrEmpty(newPath))
+            {
+                _cfg.Paths[targetIdx] = newPath;
+                _cfg.Names[targetIdx] = newName;
+                RefreshButtons();
+                ConfigService.Save(_cfg);
+            }
+        }
+        private void OnBtnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (e.LeftButton == System.Windows.Input.MouseButtonState.Pressed)
+            {
+                if (sender is System.Windows.Controls.Button btn)
+                {
+                    System.Windows.Vector diff = _startPoint - e.GetPosition(null);
+                    if (Math.Abs(diff.X) > 5 || Math.Abs(diff.Y) > 5)
+                    {
+                        // 1. 移動開始：どのボタンを掴んだか記録
+                        _dragSourceIndex = (int)btn.Tag;
+
+                        // 2. ドラッグ実行（ドロップが終わるまでここで止まる）
+                        System.Windows.DragDrop.DoDragDrop(btn, btn, System.Windows.DragDropEffects.Move);
+
+                        // 3. 重要：何が起きても、終わったら必ず「移動中」の記憶をリセット
+                        _dragSourceIndex = -1;
+                    }
                 }
             }
         }
 
         private void SetupTray()
         {
-            _tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Visible = true, Text = "QuickLauncher" };
+            _tray = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Visible = true, Text = "QuickLauncher_Ctrl+Spaceで表示/非表示切替" };
             _tray.Click += (s, e) => ToggleVisibility();
         }
         private void ToggleVisibility() { if (IsVisible) Hide(); else { Show(); Activate(); } }

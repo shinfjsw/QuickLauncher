@@ -6,8 +6,7 @@ namespace QuickLauncher
 {
     public static class ConfigService
     {
-        private static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QuickLauncher", "Config");
-        private static readonly string ConfigPath = Path.Combine(Dir, "launcher_config.json");
+        private static readonly string ConfigPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
 
         public static LauncherConfig Load()
         {
@@ -15,7 +14,7 @@ namespace QuickLauncher
             {
                 if (File.Exists(ConfigPath))
                 {
-                    var json = File.ReadAllText(ConfigPath);
+                    string json = File.ReadAllText(ConfigPath);
                     return JsonSerializer.Deserialize<LauncherConfig>(json) ?? new LauncherConfig();
                 }
             }
@@ -23,12 +22,11 @@ namespace QuickLauncher
             return new LauncherConfig();
         }
 
-        public static void Save(LauncherConfig cfg)
+        public static void Save(LauncherConfig config)
         {
             try
             {
-                Directory.CreateDirectory(Dir);
-                var json = JsonSerializer.Serialize(cfg, new JsonSerializerOptions { WriteIndented = true });
+                string json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(ConfigPath, json);
             }
             catch { }

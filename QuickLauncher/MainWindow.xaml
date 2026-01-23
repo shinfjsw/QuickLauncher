@@ -9,16 +9,22 @@
     <Window.ContextMenu>
         <ContextMenu>
             <MenuItem x:Name="menuAlwaysOnTop" Header="常に最前面に表示" IsCheckable="True" Click="OnToggleAlwaysOnTop"/>
+            <MenuItem x:Name="menuDontHide" Header="クリック後ウィンドウHideしない" IsCheckable="True" Click="OnToggleDontHide"/>
             <MenuItem x:Name="menuShowOnStartup" Header="アプリ起動時にウィンドウを表示" IsCheckable="True" Click="OnToggleShowOnStartup"/>
             <Separator/>
             <MenuItem Header="設定ファイルをエクスプローラーで開く" Click="OnOpenConfigFolder"/>
-            <MenuItem Header="透明度の調整">
-                <MenuItem Header="100% (不透明)" Tag="1.0" Click="OnSetOpacity"/>
-                <MenuItem Header="80%" Tag="0.8" Click="OnSetOpacity"/>
-                <MenuItem Header="60%" Tag="0.6" Click="OnSetOpacity"/>
-                <MenuItem Header="40%" Tag="0.4" Click="OnSetOpacity"/>
+
+            <MenuItem x:Name="menuOpacity" Header="透明度の調整">
+                <MenuItem Header="100%" Tag="1.0" Click="OnSetOpacity" IsCheckable="True"/>
+                <MenuItem Header="80%" Tag="0.8" Click="OnSetOpacity" IsCheckable="True"/>
+                <MenuItem Header="60%" Tag="0.6" Click="OnSetOpacity" IsCheckable="True"/>
+                <MenuItem Header="40%" Tag="0.4" Click="OnSetOpacity" IsCheckable="True"/>
             </MenuItem>
+
             <MenuItem Header="ウィンドウ位置のリセット" Click="OnResetPosition"/>
+
+            <MenuItem Header="スタートアップフォルダにリンク" Click="OnLinkToStartup"/>
+
             <Separator/>
             <MenuItem Header="アプリを終了" Click="OnExitMenuClick"/>
         </ContextMenu>
